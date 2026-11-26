@@ -1,0 +1,33 @@
+<section class="page" id="pgChat" hidden aria-label="MAIA, ask the MEP data">
+<div id="chatPanel">
+  <aside class="cside">
+    <button class="cnewbtn" id="cNew" type="button" title="Start a new conversation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>New conversation</button>
+    <div class="chips" id="cScope"></div>
+    <details class="cset" id="cSet">
+      <summary><span class="lbl">Search &amp; filters</span><span class="sum" id="cSetSum">All</span></summary>
+      <div class="csetbody">
+    <div class="grp">
+      <div class="lbl">Search in</div>
+      <div class="seg" id="cSin" role="group" aria-label="Search in">
+        <button type="button" data-v="auto" aria-pressed="true" title="Member cards, comments and the MEPs' own posts, chosen for each question">All</button>
+        <button type="button" data-v="cards" aria-pressed="false" title="What is on each member's card: profile, tobacco evidence, comment-card summaries">Member cards</button>
+        <button type="button" data-v="comments" aria-pressed="false" title="The comments on the MEPs' posts">Comments</button>
+        <button type="button" data-v="posts" aria-pressed="false" title="What the MEPs post themselves (LinkedIn and X)">Their posts</button>
+      </div>
+    </div>
+    <details class="cfil" id="cFil" open>
+      <summary><span class="lbl">Filters</span><span class="count" id="cCount" hidden></span><button class="clear" id="cClear" type="button">Clear</button></summary>
+      <div class="fgrid" id="cFgrid"></div>
+    </details>
+      </div>
+    </details>
+    <div class="grp chist"><div class="lbl">History</div><div class="hlist" id="cHist"></div></div>
+    <a class="cadmin" id="cAdmin" href="#admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Admin</a>
+  </aside>
+  <div class="cmain">
+    <div class="cadminview" id="pgAdmin" hidden></div>
+    <div class="cmsgs" id="cMsgs" aria-live="polite"></div>
+    <div class="cinputwrap"><div class="cinput"><textarea id="cText" rows="1" maxlength="1000" placeholder="Ask MAIA about the MEPs, their tobacco evidence, their posts or what commenters say…"></textarea><button id="cSend" type="button">Ask</button></div><div class="cfoot">Answers are written by AI from the dashboard's data. Comments are commenters' views, not representative of voters. Your questions and MAIA’s answers are saved with your name, so the team can review and improve MAIA.</div></div>
+  </div>
+</div>
+</section>
