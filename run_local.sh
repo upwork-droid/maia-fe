@@ -7,6 +7,7 @@
 #   bash run_local.sh [start]   build both images and start them: http://localhost:8080
 #   bash run_local.sh stop      stop and remove both containers (the database keeps running: maia-db/local_db.sh stop)
 #   bash run_local.sh logs      the last lines of both
+# The question log (the Admin view) lives in the Podman volume maia-usage: it survives restarts and rebuilds.
 # A change in maia-be's code or maia-fe's nginx route: start again (rebuilds). A change in the panel (maia-fe/panel): rebuild the
 # dashboard page first (cd EU_TPD_dashboard/2_dashboard && python3 build_map.py), then start again.
 set -euo pipefail
@@ -39,12 +40,14 @@ case "${1:-start}" in
       echo "$SESSION_LINE"
       echo "MAIA_DATABASE_URL=postgresql://maia_read:local-read@host.containers.internal:5433/maia"
       echo "MAIA_REQUIRE_LOGIN=1"
-      echo "USAGE_DIR=/tmp/maia-usage"; } > "$T/be.env"
+      echo "USAGE_DIR=/opt/maia/usage"; } > "$T/be.env"
     { grep -v -E '^(AUTH0_ALLOWED_ROLES|AUTH_BASE_URL|MAIA_BE_URL)=' "$EU/hosting/login/.env"
       echo "AUTH0_ALLOWED_ROLES=eu-admin,eu-user"
       echo "AUTH_BASE_URL=http://localhost:8080"
       echo "MAIA_BE_URL=http://host.containers.internal:18080"; } > "$T/fe.env"
-    $P run -d --name "$BE" -p 18080:8080 --env-file "$T/be.env" maia-be:local >/dev/null
+    # the question log and the "Missed something?" reports (the Admin view) in a volume, so they survive a restart (:U gives it to
+    # the container's user); in the cloud it is the private bucket <project>-maia-usage
+    $P run -d --name "$BE" -p 18080:8080 --env-file "$T/be.env" -v maia-usage:/opt/maia/usage:U maia-be:local >/dev/null
     $P run -d --name "$FE" -p 8080:8080 --env-file "$T/fe.env" eu-dashboard:local >/dev/null
     for _ in $(seq 1 90); do curl -fsS localhost:18080/api/health >/dev/null 2>&1 && curl -fsS localhost:8080/healthz >/dev/null 2>&1 && break; sleep 2; done
     curl -fsS localhost:18080/api/health >/dev/null 2>&1 || { echo "maia-be did not start:"; $P logs --tail 20 "$BE"; exit 1; }
