@@ -482,8 +482,9 @@
       }
     }, 4000);
     // the newest list is the one "these" refers to, and the newest answer's source ids the ones a question about "your answer"
-    // means: older ones would only fill the request (size limit in nginx)
-    let seenList = false, latest = true;
+    // means: older ones would only fill the request (size limit in nginx). The list before the newest stays too: a correction
+    // ("no, I meant the Lega ones") works on the list the corrected answer started from (router.py CORRECTION)
+    let lists = 0, latest = true;
     const hist = CH.history.slice(-12).reverse().map(h => {
       if (h.role !== "assistant") return h;
       let c = h.content;
@@ -491,7 +492,7 @@
       if (s >= 0 && !latest) c = c.slice(0, s).trimEnd();
       latest = false;
       const i = c.lastIndexOf("[Listed under this answer");
-      if (i >= 0) { if (seenList) c = c.slice(0, i).trimEnd(); seenList = true; }
+      if (i >= 0) { if (lists >= 2) c = c.slice(0, i).trimEnd(); lists++; }
       return c === h.content ? h : { ...h, content: c };
     }).reverse();
     const body = { question: q, sources: turn.sources, filters: now, history: hist, ignore: sent.ignore, cleared_filters: sent.cleared, member_from: memberFrom(), known_names: CH.known, pending_names: CH.pending, focus_members: CH.focus, focus_choice: sent.focus_choice };

@@ -77,6 +77,8 @@ case "${1:-start}" in
     [ -e "$REL/$V" ] && { echo "$REL/$V exists already: give the next version (nothing saved)"; exit 1; }
     DIRTY=""
     for r in maia-db maia-ingest maia-be maia-fe; do [ -n "$(git -C "$MAIA/$r" status --porcelain)" ] && DIRTY="$DIRTY $r"; done
+    # the dashboard image is built from EU_TPD_dashboard's working tree, and release.json records its commit: they must match
+    [ -n "$(git -C "$EU" status --porcelain)" ] && DIRTY="$DIRTY EU_TPD_dashboard"
     [ -n "$DIRTY" ] && [ "${ALLOW_UNCOMMITTED:-}" != 1 ] && { echo "uncommitted changes in:$DIRTY. Commit first (a release must be traceable); nothing saved"; exit 1; }
     build
     D="$REL/$V"; mkdir -p "$D"
