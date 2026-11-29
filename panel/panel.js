@@ -523,7 +523,7 @@
       // refer to that table, and the answer text names only a few of them
       const listed = ((turn.meta && turn.meta.stakeholders) || []).map((r, i) => `${i + 1}. ${r.member}${r.member_ja ? ` (${r.member_ja})` : ""}`).join("; ");
       // an answer that stopped early says why, offers Retry, and stays out of the conversation
-      if (!turn.finished && !turn.error) turn.error = "The connection closed before this answer finished, so it is incomplete. Questions have a 60-second limit, which a very broad one can reach: retry, or narrow it.";
+      if (!turn.finished && !turn.error) turn.error = "The connection closed before this answer finished, so it is incomplete. Questions have a 90-second limit, which a very broad one can reach: retry, or ask its parts one at a time.";
       else if (turn.cutOff) turn.error = turn.cutOff;
       if (turn.finished && !turn.error && turn.meta && memberVersion === CH.memberVersion) {
         CH.focus = turn.meta.focus_members || [];
