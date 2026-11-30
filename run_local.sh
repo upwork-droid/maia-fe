@@ -41,6 +41,9 @@ case "${1:-start}" in
     test -f "$MAIA/maia-be/.env" || { echo "maia-be/.env is missing (the OpenAI key and models)"; exit 1; }
     test -f "$EU/hosting/login/.env" || { echo "EU_TPD_dashboard/hosting/login/.env is missing: hosting/auth0/provision.py writes it"; exit 1; }
     bash "$MAIA/maia-db/local_db.sh" start
+    # the Podman machine's clock falls behind while the Mac sleeps (40 min, 30 Nov): Auth0's login token then looks issued in the
+    # future and every login fails ("The token is not yet valid (iat)"). Set it from the Mac's clock on every start
+    podman machine ssh maia "sudo date -u -s '$(date -u '+%Y-%m-%d %H:%M:%S')'" >/dev/null 2>&1 || echo "NOTE: couldn't set the Podman machine's clock"
     if [ "$TAG" = local ]; then build; else
       $P image exists "maia-be:$TAG" && $P image exists "eu-dashboard:$TAG" || { echo "release $TAG's images aren't loaded: bash $REL/$TAG/restore.sh"; exit 1; }
       echo "starting release $TAG (saved images, no build)"
@@ -66,7 +69,7 @@ case "${1:-start}" in
     curl -fsS localhost:18080/api/health >/dev/null 2>&1 || { echo "maia-be did not start:"; $P logs --tail 20 "$BE"; exit 1; }
     curl -fsS localhost:8080/healthz >/dev/null 2>&1 || { echo "the dashboard did not start:"; $P logs --tail 20 "$FE"; exit 1; }
     echo
-    echo "MAIA is running: http://localhost:8080 (log in with your EU dashboard account; the chat is the Ask tab)"
+    echo "MAIA is running: http://localhost:8080 (log in with your EU dashboard account; the chat is the MAIA tab)"
     echo "Stop: bash run_local.sh stop";;
   stop) $P rm -f "$BE" "$FE" >/dev/null 2>&1 || true; echo "stopped (the database still runs: bash ../maia-db/local_db.sh stop)";;
   save)

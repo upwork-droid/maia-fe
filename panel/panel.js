@@ -189,7 +189,7 @@
   function showStart() {
     msgsEl.classList.toggle("landing", !CH.turns.length);
     if (CH.turns.length) return;
-    msgsEl.innerHTML = `<div class="cland cstart"><span class="cmark" aria-hidden="true">★</span><div class="ctitle"><span class="ceyebrow">European Parliament · Ask the data</span><h1>MAIA</h1><span class="crule" aria-hidden="true"></span><p>Ask about the MEPs: what they post, their tobacco evidence and what commenters say</p></div><div class="grid">${STARTERS.map(q => `<button type="button" class="item"><span class="nm">${esc(q)}</span><span class="v">→</span></button>`).join("")}</div></div>`;
+    msgsEl.innerHTML = `<div class="cland cstart"><span class="cmark" aria-hidden="true">★</span><div class="ctitle"><span class="ceyebrow">MEP Analysis Intelligence Assistant</span><h1>MAIA</h1><span class="crule" aria-hidden="true"></span><p>Ask about the MEPs: what they post, their tobacco evidence and what commenters say</p></div><div class="grid">${STARTERS.map(q => `<button type="button" class="item"><span class="nm">${esc(q)}</span><span class="v">→</span></button>`).join("")}</div></div>`;
     msgsEl.querySelectorAll(".cstart .item").forEach(b => b.addEventListener("click", () => { text.value = b.querySelector(".nm").textContent; ask(); }));
   }
   function newChat() {
