@@ -36,7 +36,7 @@
   const noChat = () => { if (onChat()) { location.hash = "#map"; showPage(); } };
   if (!/^https?:$/.test(location.protocol)) { noChat(); return; }
   fetch("/api/health", { credentials: "same-origin" }).then(r => r.ok ? r.json() : null).then(h => {
-    if (!h || !h.ok) { noChat(); return; }
+    if (!h || !h.ok || h.enabled === false) { noChat(); return; }   // enabled: MAIA open to this user (maia-be MAIA_ROLES)
     CH.nComments = h.comments || 0;
     btn.hidden = false;
     buildFilters();
@@ -280,18 +280,22 @@
     const nm = r => (r.rank ? `${r.rank}. ` : "") + r.member + (r.member_ja ? ` (${r.member_ja})` : "");   // the ranking's number; member_ja is the member state in MAIA
     const who = r => pidx(r) != null ? `<button type="button" data-open="${pidx(r)}" title="Open member">${esc(nm(r))}</button>` : esc(nm(r));
     const ev = r => (r.evidence || []).map(e => e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.label)} ↗</a>` : esc(e.label)).join(", ") || "—";
-    const hasCom = rows.some(r => r.comments || r.card), hasEv = rows.some(r => (r.evidence || []).length);
+    // their own posts have a column of their own: an answer built on an MEP's posts showed "—" everywhere for them (30 Nov)
+    const hasCom = rows.some(r => r.comments || r.card), hasEv = rows.some(r => (r.evidence || []).length), hasOwn = rows.some(r => r.posts);
     // the 10 members where it is strongest first (rows come ordered); the rest one click away, nothing dropped
-    const head = `<thead><tr><th>Stakeholder</th>` + (hasCom ? `<th>Comments on</th><th>Comment card</th>` : "") +
+    const head = `<thead><tr><th>Stakeholder</th>` + (hasOwn ? `<th>Own posts on</th>` : "") + (hasCom ? `<th>Comments on</th><th>Comment card</th>` : "") +
       (hasEv ? `<th>Tobacco evidence</th>` : "") + `</tr></thead>`;
-    const row = r => `<tr><td>${who(r)}</td>` + (hasCom ? `<td>${esc(r.comments || "—")}</td><td>${esc(r.card || "—")}</td>` : "") +
+    const row = r => `<tr><td>${who(r)}</td>` + (hasOwn ? `<td>${esc(r.posts || "—")}</td>` : "") + (hasCom ? `<td>${esc(r.comments || "—")}</td><td>${esc(r.card || "—")}</td>` : "") +
       (hasEv ? `<td>${ev(r)}</td>` : "") + `</tr>`;
-    const TOP = 10, top = rows.slice(0, TOP), rest = rows.slice(TOP);
+    // the MEPs the answer names first (maia-be answer.named_first, 30 Nov): the table is theirs; the others the search also read go
+    // under "Also read, not cited". Rows without the mark (a ranking, a fixed reply, an older saved chat) stay one table
+    const also = rows.filter(r => r.named === false), shown = also.length ? rows.filter(r => r.named !== false) : rows;
+    const TOP = 10, top = shown.slice(0, TOP), rest = shown.slice(TOP);
     const cut = table && table.partial && table.total_rows && (table.columns || []).includes("name_en");   // the list stops short: it says so, with the real total
-    return `<div class="cstake"><div class="lbl">Where this comes from${cut ? ` (the first ${rows.length} of ${table.total_rows})` : ""}</div><div class="wrap"><table class="ctable">${head}<tbody>` +
-      top.map(row).join("") + `</tbody></table></div>` +
-      (rest.length ? `<details class="cmore"><summary>${examplesOnly ? `Show ${rows.length} example members cited` : cut ? `Show the first ${rows.length} of ${table.total_rows}` : `Show all ${rows.length} members`}</summary><div class="wrap"><table class="ctable">${head}<tbody>` +
-        rest.map(row).join("") + `</tbody></table></div></details>` : "") + `</div>`;
+    const tbl = rs => `<div class="wrap"><table class="ctable">${head}<tbody>` + rs.map(row).join("") + `</tbody></table></div>`;
+    return `<div class="cstake"><div class="lbl">Where this comes from${cut ? ` (the first ${rows.length} of ${table.total_rows})` : ""}</div>` + tbl(top) +
+      (rest.length ? `<details class="cmore"><summary>${examplesOnly ? `Show ${shown.length} example members cited` : cut ? `Show the first ${rows.length} of ${table.total_rows}` : `Show all ${shown.length} members`}</summary>` + tbl(rest) + `</details>` : "") +
+      (also.length ? `<details class="cmore"><summary>Also read, not cited (${also.length})</summary>` + tbl(also) + `</details>` : "") + `</div>`;
   }
 
   function turnEl(turn) {
@@ -514,7 +518,7 @@
           else if (ev === "delta") { turn.answer += data.text; turn.status = ""; }
           else if (ev === "checking") { turn.status = "Checking each point against the sources…"; }   // the live fact check (app/verify.py)
           else if (ev === "replace") { turn.answer = data.text || turn.answer; turn.status = ""; }       // verifier corrected exact flagged sentences
-          else if (ev === "done") { turn.done = true; turn.finished = true; turn.cutOff = data.cut_off || null; turn.cited = data.citations_used; turn.unverified = data.unverified_quotes || []; turn.verification = data.verification || null; turn.meta.timings_ms = data.timings_ms; turn.status = ""; console.debug("chat timings (ms)", data.timings_ms); }
+          else if (ev === "done") { turn.done = true; turn.finished = true; turn.cutOff = data.cut_off || null; turn.cited = data.citations_used; if (data.stakeholders) turn.meta.stakeholders = data.stakeholders; turn.unverified = data.unverified_quotes || []; turn.verification = data.verification || null; turn.meta.timings_ms = data.timings_ms; turn.status = ""; console.debug("chat timings (ms)", data.timings_ms); }
           else if (ev === "error") { turn.error = data.message; turn.status = ""; }
           paint(el, turn);
         }

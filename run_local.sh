@@ -56,6 +56,7 @@ case "${1:-start}" in
       echo "$SESSION_LINE"
       echo "MAIA_DATABASE_URL=postgresql://maia_read:local-read@host.containers.internal:5433/maia"
       echo "MAIA_REQUIRE_LOGIN=1"
+      echo "MAIA_ROLES=${MAIA_ROLES-eu-admin}"   # as deployed while MAIA is closed: the admins only (MAIA_ROLES= opens it)
       echo "USAGE_DIR=/opt/maia/usage"; } > "$T/be.env"
     { grep -v -E '^(AUTH0_ALLOWED_ROLES|AUTH_BASE_URL|MAIA_BE_URL)=' "$EU/hosting/login/.env"
       echo "AUTH0_ALLOWED_ROLES=eu-admin,eu-user"
