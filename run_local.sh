@@ -91,9 +91,9 @@ case "${1:-start}" in
     PG=/opt/homebrew/opt/libpq/bin; export PGPASSWORD=maia-local
     # the data's fingerprint: migrations + every table's rows + vectors; the same as the last release -> its dump is reused
     FP="$($PG/psql -h localhost -p 5433 -U postgres -d maia -Atc "SELECT md5(string_agg(x, '|' ORDER BY x)) FROM (
-          SELECT 'm' || max(version)::text AS x FROM schema_migrations UNION ALL
+          SELECT 'm' || max(name) AS x FROM schema_migrations UNION ALL
           SELECT relname || '=' || n_live_tup FROM pg_stat_user_tables WHERE schemaname = 'public' UNION ALL
-          SELECT 'ingest' || coalesce(max(id), 0)::text FROM ingest_runs) s")"
+          SELECT 'ingest' || coalesce(max(run_id), 0)::text FROM ingest_runs) s")"
     PREV_DUMP=""
     [ -n "$LAST" ] && [ -f "$REL/$LAST/release.json" ] && grep -q "\"data_fingerprint\": \"$FP\"" "$REL/$LAST/release.json" && \
       PREV_DUMP="$(grep -o '"dump": "[^"]*"' "$REL/$LAST/release.json" | cut -d'"' -f4)"
@@ -108,7 +108,7 @@ rec = {"version": v, "saved": datetime.datetime.now().isoformat(timespec="second
        "commits": {r: git(os.path.join(maia, r), "rev-parse", "--short", "HEAD") for r in ("maia-db", "maia-ingest", "maia-be", "maia-fe")}
                   | {"EU_TPD_dashboard": git(eu, "rev-parse", "--short", "HEAD")},
        "dashboard_version": git(eu, "describe", "--tags", "--always"),
-       "migrations": [r[0] for r in c.execute("SELECT version FROM schema_migrations ORDER BY version")],
+       "migrations": [r[0] for r in c.execute("SELECT name FROM schema_migrations ORDER BY name")],   # (maia-db/migrate.py: name, checksum)
        "rows": dict(c.execute("SELECT relname, n_live_tup FROM pg_stat_user_tables WHERE schemaname = 'public' ORDER BY relname").fetchall()),
        "images": ["maia-be:" + v, "eu-dashboard:" + v], "images_file": os.path.join(d, "images.tar"),
        "dump": dump, "data_fingerprint": fp}
