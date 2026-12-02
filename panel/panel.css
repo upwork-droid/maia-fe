@@ -251,3 +251,8 @@ html.maiaadmin .cadmin { display: flex; }
   .admrow .q { grid-column: 1 / -1; }
   .admoc { grid-column: 1 / -1; text-align: left; max-width: none; }
 }
+
+/* the "Ask about <member>?" offer: its question and a × to turn it down (2 Dec 2026) */
+.fchip.offer { display: inline-flex; align-items: center; gap: 2px; padding-right: 4px; }
+.fchip.offer button { all: unset; cursor: pointer; } .fchip.offer .offerno { padding: 0 6px; color: var(--ink-3); font-weight: 700; }
+.fchip.offer .offerno:hover { color: var(--ink); }

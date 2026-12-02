@@ -62,15 +62,22 @@
 
   // ---------- the member open on the Map (state.sel) or the Tobacco page (TP2.sel) is OFFERED as the scope: opt-in (29 Oct: applied
   // silently, it limited "what about fires?" to the member the user had opened earlier)
+  // The offer goes once it is turned down: a question sent without it, or its ×. Opening another member offers again (2 Dec 2026:
+  // it stayed under every later question)
   function refreshScope() {
     const id = fromPage === "tobacco" ? TP2.sel : state.sel;
     if ((id ?? null) !== CH.scope) { CH.scope = id ?? null; CH.scopeOn = false; }
     const p = CH.scope != null && midOf(PEOPLE[CH.scope]) ? PEOPLE[CH.scope] : null;
-    scopeEl.innerHTML = !p ? "" : CH.scopeOn
+    scopeEl.innerHTML = !p || (!CH.scopeOn && CH.declined === CH.scope) ? "" : CH.scopeOn
       ? `<button type="button" class="fchip" data-scope="off" title="Ask about all members instead"><span>About: ${esc(p.n)}</span><b>×</b></button>`
-      : `<button type="button" class="fchip offer" data-scope="on" title="Limit the next questions to this member"><span>Ask about ${esc(p.n)}?</span></button>`;
-    const b = scopeEl.querySelector("button");
-    if (b) b.addEventListener("click", () => { CH.scopeOn = b.dataset.scope === "on"; if (!CH.scopeOn) forgetMember(); refreshScope(); countFilters(); });
+      : `<span class="fchip offer"><button type="button" class="offerask" data-scope="on" title="Limit the next questions to this member">Ask about ${esc(p.n)}?</button><button type="button" class="offerno" data-scope="no" title="No, ask about all members" aria-label="Dismiss">×</button></span>`;
+    scopeEl.querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+      if (b.dataset.scope === "no") { CH.declined = CH.scope; refreshScope(); return; }
+      CH.scopeOn = b.dataset.scope === "on"; if (!CH.scopeOn) forgetMember(); refreshScope(); countFilters();
+    }));
+  }
+  function declineOffer() {   // a question sent without taking the offer: it is turned down for this member
+    if (CH.scope != null && !CH.scopeOn && CH.declined !== CH.scope) { CH.declined = CH.scope; refreshScope(); }
   }
 
   // ---------- "Search in": Auto, or a hard limit to the ticked sources
@@ -519,6 +526,7 @@
       return c === h.content ? h : { ...h, content: c };
     }).reverse();
     const body = { question: q, sources: turn.sources, filters: now, history: hist, ignore: sent.ignore, cleared_filters: sent.cleared, member_from: memberFrom(), known_names: CH.known, pending_names: CH.pending, focus_members: CH.focus, focus_choice: sent.focus_choice };
+    declineOffer();
     CH.abort = new AbortController(); setBusy(true);
     try {
       const r = await fetch("/api/chat/stream", { method: "POST", credentials: "same-origin", signal: CH.abort.signal,
