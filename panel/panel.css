@@ -38,6 +38,10 @@
 .ca a.cite { display: inline-block; max-width: 100%; vertical-align: 1px; margin: 0 1px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink-2); font: 500 12.5px/1.6 var(--f-body); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .ca a.cite:hover { border-color: var(--accent); color: var(--ink); }
 .ca .used { font-size: 13px; color: var(--ink-3); line-height: 1.6; }
+/* a table in the answer text (fmt: markdown "| … |" lines), as the numbers table below it (2 Dec 2026) */
+.ca .txt .tscroll { overflow-x: auto; max-width: 100%; margin: 4px 0 10px; }
+.ca .txt table { border-collapse: collapse; font-size: 13px; } .ca .txt td, .ca .txt th { border: 1px solid var(--rule, #ddd); padding: 3px 7px; text-align: left; vertical-align: top; }
+.ca .txt th { font-weight: 700; background: var(--bg); } .ca .txt td:not(:first-child) { font-variant-numeric: tabular-nums; }
 .ca .tnum summary { cursor: pointer; } .ca .tnum .tscroll { overflow-x: auto; max-width: 100%; }
 .ca .tnum table { border-collapse: collapse; font-size: 12.5px; margin-top: 4px; } .ca .tnum td, .ca .tnum th { border: 1px solid var(--rule, #ddd); padding: 2px 5px; text-align: left; }
 .cs .h .tag.from { border-style: dashed; text-transform: none; letter-spacing: 0; font-weight: 600; }

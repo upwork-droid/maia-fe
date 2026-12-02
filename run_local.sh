@@ -129,7 +129,7 @@ RESTORE
     echo; echo "MAIA $V saved in $D ($(du -sh "$D" | cut -f1); the dump: $DUMP)"
     echo "Start it later: bash $D/restore.sh   ·   push the tags: for r in maia-db maia-ingest maia-be maia-fe; do git -C \"$MAIA/\$r\" push origin maia-$V; done"
     OLD="$(ls -d "$REL"/v*/db 2>/dev/null | grep -v "$D/db" || true)"
-    [ -n "$OLD" ] && { echo "older dumps (nothing is deleted; keep the last 2):"; du -sh $OLD; }
+    if [ -n "$OLD" ]; then echo "older dumps (nothing is deleted; keep the last 2):"; du -sh $OLD; fi   # (as "[ ] && …" with none, the save ended with 1)
     ;;
   logs) for c in "$BE" "$FE"; do echo "== $c"; $P logs --tail 30 "$c" 2>&1; done;;
   *) echo "usage: bash run_local.sh start [version]|stop|logs|save [version]"; exit 1;;

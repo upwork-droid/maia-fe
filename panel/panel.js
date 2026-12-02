@@ -206,8 +206,26 @@
     h = h.replace(/\[((?:M?\d+|T)(?:\s*,\s*(?:M?\d+|T))*)\]/g, (m, inner) => inner.split(",").map(x => x.trim())
       .map(x => lab.has(x) ? `<a class="cite" data-n="${x}" title="Show this source">${esc(lab.get(x))}</a>` : "").join(" "));
     h = h.replace(/(<a class="cite"[^>]*>([^<]*)<\/a>)(\s*<a class="cite"[^>]*>\2<\/a>)+/g, "$1");   // never the same chip twice in a row
-    const out = []; let ul = false;
+    const out = []; let ul = false, tbl = null;
+    // a markdown table: its "| … |" lines, blank lines between them allowed (the answer model sometimes spaces them), one table;
+    // the "|---|" line marks the header. Shown as raw pipes before (2 Dec 2026: "how did Italian MEPs vote" by file)
+    const cells = l => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => c.trim());
+    const flush = () => {
+      if (!tbl) return;
+      const sep = tbl.findIndex(r => r.every(c => /^:?-{2,}:?$/.test(c)));
+      const head = sep > 0 ? tbl.slice(0, sep) : [], body = tbl.filter((r, i) => i !== sep && !(sep > 0 && i < sep));
+      out.push(`<div class="tscroll"><table>${head.map(r => `<tr>${r.map(c => `<th>${c}</th>`).join("")}</tr>`).join("")}`
+               + body.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("") + `</table></div>`);
+      tbl = null;
+    };
     for (const l of h.split("\n")) {
+      if (/^\s*\|.*\|\s*$/.test(l)) {   // a table line
+        if (ul) { out.push("</ul>"); ul = false; }
+        (tbl = tbl || []).push(cells(l));
+        continue;
+      }
+      if (tbl && !l.trim()) continue;   // a blank line inside a table
+      flush();
       const hd = l.match(/^\s*#{1,6}\s+(.*)/);   // "## Summary" / "## **Main points**" -> a small section label
       if (hd) {
         if (ul) { out.push("</ul>"); ul = false; }
@@ -219,6 +237,7 @@
       if (ul) { out.push("</ul>"); ul = false; }
       if (l.trim()) out.push(`<p>${l}</p>`);
     }
+    flush();
     if (ul) out.push("</ul>");
     return out.join("");
   }
