@@ -332,13 +332,38 @@
     msgsEl.appendChild(el);
     return el;
   }
-  function errHtml(msg) { return `<div class="err">${esc(msg)}<button class="chip" type="button" data-retry>Retry</button></div>`; }
+  // an error says what happened and offers what can help: Retry, or a new conversation when this one can't be sent any more
+  function errHtml(msg, kind) {
+    const btn = kind === "newchat" ? `<button class="chip" type="button" data-newchat>New conversation</button>`
+              : kind === "none" ? "" : `<button class="chip" type="button" data-retry>Retry</button>`;
+    return `<div class="err">${esc(msg)}${btn}</div>`;
+  }
+  // a refused request -> the message for it (3 Dec 2026: "Something went wrong (413)" said nothing, and Retry could never help)
+  async function requestError(r) {
+    const e = (msg, kind) => Object.assign(new Error(msg), { kind });
+    const TOO_LONG = "This conversation has grown too long to send to MAIA. Start a new conversation to keep asking; this one stays saved under History.";
+    if (r.status === 401) return e("Your login has expired: reload the page (your conversations stay saved).", "none");
+    if (r.status === 403) return e("Your account doesn't have access to MAIA. Ask an admin to give it MAIA's role.", "none");
+    if (r.status === 413) return e(TOO_LONG, "newchat");
+    if (r.status === 422) {   // maia-be says which part it refused: the question, or something in the conversation
+      let where = [];
+      try { where = ((await r.json()).detail || []).map(d => (d.loc || []).join(".")); } catch {}
+      if (where.some(l => l.startsWith("body.history"))) return e(TOO_LONG, "newchat");
+      return e("The question is empty or longer than 4,000 characters: shorten it and ask again.", "none");
+    }
+    if (r.status === 429) return e("Too many questions in a minute: wait a minute, then retry.");
+    if (r.status === 502 || r.status === 503 || r.status === 504)
+      return e("MAIA didn't respond: it may be starting up after a quiet spell, or busy. Retry in a moment.");
+    return e(`MAIA couldn't answer: the server had an error (${r.status}). Retry; if it keeps happening, tell an admin.`);
+  }
   function paint(el, turn) {
     const m = turn.meta;
-    el.querySelector(".txt").innerHTML = fmt(turn.answer || "", m && m.sources);
+    // the question's own limits, said by the system above the answer (maia-be shown_limits: privacy, advice, a task, own posts)
+    const notes = m && m.notes && m.notes.length ? `<div class="note limits">${m.notes.map(esc).join("<br>")}</div>` : "";
+    el.querySelector(".txt").innerHTML = notes + fmt(turn.answer || "", m && m.sources);
     el.querySelector(".status").textContent = turn.status || "";
     if (!m) {   // no sources yet: a failure here (login expired, too many questions, AI service down, an early Stop) must still show
-      el.querySelector(".xtra").innerHTML = turn.error ? errHtml(turn.error) : "";
+      el.querySelector(".xtra").innerHTML = turn.error ? errHtml(turn.error, turn.errorKind) : "";
       return;
     }
     if (!turn.done) {   // while the answer streams: only the text; the table and sources come after it
@@ -367,7 +392,7 @@
       const t = m.table || m.topic_stats;
       if (t && (t.totals || (t.rows || []).length)) {
         const tot = Object.entries(t.totals || {}).map(([k, v]) => `${k} ${typeof v === "number" ? v.toLocaleString("en") : v}`).join(" · ");
-        const cols = t.columns || [], rows = (t.rows || []).slice(0, 20);
+        const cols = t.columns || [], rows = t.rows || [];   // every row (the box scrolls; 20 hid the rest without saying so, 3 Dec 2026)
         x += `<details class="used tnum"><summary>Numbers behind this answer [T]</summary><div>${esc(t.description || "")}</div><div>${esc(tot)}</div>`
           + (rows.length ? `<div class="tscroll"><table><tr>${cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${rows.map(r => `<tr>${cols.map(c => `<td>${esc(r[c] == null ? "" : String(r[c]))}</td>`).join("")}</tr>`).join("")}</table></div>` : "")
           + `</details>`;
@@ -381,7 +406,7 @@
       const extra = [labels(m.suggested_sources.filter(s => !turn.sources.includes(s)))];
       x += `<div class="hint">This question would also benefit from ${esc(extra.join(", "))}.<button class="chip" type="button" data-auto>Ask again with all sources</button></div>`;
     }
-    if (turn.error) x += errHtml(turn.error);
+    if (turn.error) x += errHtml(turn.error, turn.errorKind);
     el.querySelector(".xtra").innerHTML = x;
     const det = el.querySelector(".csrc"), list = det.querySelector(".list"), srcs = (m.sources || []).filter(s => s.kind !== "table");
     det.hidden = !srcs.length;
@@ -402,7 +427,7 @@
 
   // clicks inside the conversation: source chips, open member, original text, +n similar, add a source, retry
   msgsEl.addEventListener("click", async e => {
-    const t = e.target.closest("a.cite, [data-open], [data-orig], [data-merges], [data-add], [data-auto], [data-retry], [data-unscope]");
+    const t = e.target.closest("a.cite, [data-open], [data-orig], [data-merges], [data-add], [data-auto], [data-retry], [data-newchat], [data-unscope]");
     if (!t) return;
     if (t.classList.contains("cite")) {
       const det = t.closest(".ca").querySelector(".csrc"); det.open = true;
@@ -430,6 +455,8 @@
       setSources("auto"); reask(ownTurn(t));
     } else if (t.hasAttribute("data-retry")) {
       reask(ownTurn(t));
+    } else if (t.hasAttribute("data-newchat")) {
+      newChat();
     } else if (t.dataset.unscope) {
       // ✕: ask that question again without this part. Ticked in the panel (or the accepted chip): untick it. Read from the
       // question or the conversation: tell the server to ignore it for this question.
@@ -514,16 +541,30 @@
     // the newest list is the one "these" refers to, and the newest answer's source ids the ones a question about "your answer"
     // means: older ones would only fill the request (size limit in nginx). The list before the newest stays too: a correction
     // ("no, I meant the Lega ones") works on the list the corrected answer started from (router.py CORRECTION)
-    let lists = 0, latest = true;
-    const hist = CH.history.slice(-12).reverse().map(h => {
-      if (h.role !== "assistant") return h;
+    // Every turn (3 Dec 2026: no turn limit; was 12, before that 6): the newest FULL_TURNS whole, older answers as their compact
+    // memory (maia-be app/memory.py: question, reading, whom, numbers, summary, the MEPs listed), so a follow-up can go back to any
+    // turn of a long investigation; maia-be shortens the oldest memories if a conversation outgrows its budget (memory.fit)
+    const FULL_TURNS = 4;
+    let lists = 0, latest = true, turnsBack = 0;
+    const hist = CH.history.slice().reverse().map(h => {
+      if (h.role !== "assistant") return { role: h.role, content: h.content };
+      turnsBack++;
+      if (turnsBack > FULL_TURNS && h.memory) {
+        const i = h.content.lastIndexOf("[Listed under this answer");   // one of the two newest lists stays what "those" means
+        const keep = i >= 0 && lists < 2 ? "\n\n" + h.content.slice(i).split("\n\n[Sources of this answer")[0] : "";
+        if (i >= 0) lists++;
+        latest = false;
+        // the list kept as its line goes once: the memory then without its own copy (maia-be memory.expand names a memory's ids)
+        const mem = keep ? { ...h.memory, listed: undefined, listed_ids: undefined } : h.memory;
+        return { role: "assistant", content: "[Turn memory: " + JSON.stringify(mem) + "]" + keep };
+      }
       let c = h.content;
       const s = c.lastIndexOf("[Sources of this answer");
       if (s >= 0 && !latest) c = c.slice(0, s).trimEnd();
       latest = false;
       const i = c.lastIndexOf("[Listed under this answer");
       if (i >= 0) { if (lists >= 2) c = c.slice(0, i).trimEnd(); lists++; }
-      return c === h.content ? h : { ...h, content: c };
+      return { role: h.role, content: c };
     }).reverse();
     const body = { question: q, sources: turn.sources, filters: now, history: hist, ignore: sent.ignore, cleared_filters: sent.cleared, member_from: memberFrom(), known_names: CH.known, pending_names: CH.pending, focus_members: CH.focus, focus_choice: sent.focus_choice };
     declineOffer();
@@ -531,7 +572,7 @@
     try {
       const r = await fetch("/api/chat/stream", { method: "POST", credentials: "same-origin", signal: CH.abort.signal,
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (!r.ok) throw new Error(r.status === 401 ? "Your login expired: reload the page." : r.status === 429 ? "Too many questions: wait a minute." : r.status === 422 ? "The question is empty or too long (max 1,000 characters)." : `Something went wrong (${r.status}).`);
+      if (!r.ok) throw await requestError(r);
       const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
       for (;;) {
         const { value, done } = await reader.read();
@@ -545,7 +586,7 @@
           else if (ev === "delta") { turn.answer += data.text; turn.status = ""; }
           else if (ev === "checking") { turn.status = "Checking each point against the sources…"; }   // the live fact check (app/verify.py)
           else if (ev === "replace") { turn.answer = data.text || turn.answer; turn.status = ""; }       // verifier corrected exact flagged sentences
-          else if (ev === "done") { turn.done = true; turn.finished = true; turn.cutOff = data.cut_off || null; turn.cited = data.citations_used; if (data.stakeholders) turn.meta.stakeholders = data.stakeholders; turn.unverified = data.unverified_quotes || []; turn.verification = data.verification || null; turn.meta.timings_ms = data.timings_ms; turn.status = ""; console.debug("chat timings (ms)", data.timings_ms); }
+          else if (ev === "done") { turn.memory = data.memory || null; turn.done = true; turn.finished = true; turn.cutOff = data.cut_off || null; turn.cited = data.citations_used; if (data.stakeholders) turn.meta.stakeholders = data.stakeholders; turn.unverified = data.unverified_quotes || []; turn.verification = data.verification || null; turn.meta.timings_ms = data.timings_ms; turn.status = ""; console.debug("chat timings (ms)", data.timings_ms); }
           else if (ev === "error") { turn.error = data.message; turn.status = ""; }
           paint(el, turn);
         }
@@ -574,14 +615,19 @@
       const flagged = (((turn.verification || {}).unsupported) || []).slice(0, 5).map(x => String(x.claim || "").replace(/[\[\]]/g, "").slice(0, 200))
                           .filter(Boolean).join("; ");
       if (turn.answer && turn.finished && !turn.error) {
-        CH.history.push({ role: "user", content: q }, { role: "assistant", content: turn.answer.slice(0, 4000) +
+        CH.history.push({ role: "user", content: q }, { role: "assistant", content: turn.answer.slice(0, 8000) +
           (flagged ? `\n\n[Points the source check could not verify: ${flagged}]` : "") +
           (listed ? `\n\n[Listed under this answer, in order: ${listed}]` : "") +
-          (earlier ? `\n\n[Sources of this answer: ${earlier}]` : "") });
+          (earlier ? `\n\n[Sources of this answer: ${earlier}]` : ""), memory: turn.memory || null });
         turn.inHistory = true;
       }
     } catch (err) {
-      turn.status = ""; turn.error = err.name === "AbortError" ? "Stopped." : (err.message || "Something went wrong.");
+      turn.status = "";
+      turn.error = err.name === "AbortError" ? "Stopped."
+        // fetch itself failed (no network, or the dashboard was just updated and the page is old)
+        : err instanceof TypeError && !turn.answer ? "MAIA couldn't be reached: check your connection and retry. If it keeps happening, reload the page."
+        : (err.message || "Something went wrong.");
+      turn.errorKind = err.kind || null;
     } finally {
       turn.done = true; paint(el, turn);
       if (turn.answer && !turn.error && turn.meta) feedbackUI(el, turn);   // "Missed something?" under a finished answer
@@ -632,17 +678,22 @@
     if (!HKEY) return;
     for (;;) { try { localStorage.setItem(HKEY, JSON.stringify(list)); return; } catch { if (list.length <= 1) return; list = list.slice(0, -1); } }
   }
-  function slim(t) {   // what repainting a turn needs, kept small
+  function slim(t, light) {   // what repainting a turn needs, kept small (light: an older turn of a long chat keeps no sources list)
     const m = t.meta ? { ...t.meta, topic_stats: undefined, intent: undefined, who: undefined, filters_used: undefined, known_names: undefined, pending_names: undefined, focus_members: undefined, confirm: undefined,
-      sources: (t.meta.sources || []).slice(0, 60).map(x => ({ ...x, snippet: (x.snippet || "").slice(0, 300), text_original: undefined })) } : null;
-    return { q: t.q, sources: t.sources, answer: t.answer, meta: m, cited: t.cited, error: t.error, inHistory: t.inHistory, sent: t.sent, verification: t.verification, unverified: t.unverified };
+      sources: light ? [] : (t.meta.sources || []).slice(0, 60).map(x => ({ ...x, snippet: (x.snippet || "").slice(0, 300), text_original: undefined })) } : null;
+    return { q: t.q, sources: t.sources, answer: t.answer, meta: m, cited: t.cited, error: t.error, inHistory: t.inHistory, errorKind: t.errorKind, sent: t.sent, verification: t.verification, unverified: t.unverified };
   }
   function save() {
     if (!CH.turns.length) return;
     CH.id = CH.id || "c" + Date.now();
     const rest = loadAll().filter(c => c.id !== CH.id);
-    storeAll([{ id: CH.id, title: CH.turns[0].q.slice(0, 90), updated: Date.now(), history: CH.history.slice(-12), known: CH.known, pending: CH.pending, focus: CH.focus, memberCleared: CH.memberCleared,
-                turns: CH.turns.slice(-20).map(slim) }, ...rest].slice(0, 30));
+    // the whole conversation (3 Dec 2026: kept 6 turns for MAIA and 20 on screen, so a reopened investigation forgot its start):
+    // an answer older than the newest turns keeps only its memory and its list (all MAIA reads of it), older turns no sources list
+    const n = CH.history.length, t = CH.turns.length;
+    const history = CH.history.map((h, i) => i < n - 8 && h.memory && h.role === "assistant"
+      ? { ...h, content: (h.content.lastIndexOf("[Listed under this answer") >= 0 ? h.content.slice(h.content.lastIndexOf("[Listed under this answer")).split("\n\n[Sources of this answer")[0] : "") } : h);
+    storeAll([{ id: CH.id, title: CH.turns[0].q.slice(0, 90), updated: Date.now(), history, known: CH.known, pending: CH.pending, focus: CH.focus, memberCleared: CH.memberCleared,
+                turns: CH.turns.map((x, i) => slim(x, i < t - 20)) }, ...rest].slice(0, 30));
     renderHistory();
   }
   function renderHistory() {
