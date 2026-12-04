@@ -4,6 +4,9 @@
 # The real login: the "EU dashboard" Auth0 app already accepts http://localhost:8080 (hosting/auth0/provision.py, the dev address);
 # its settings are hosting/login/.env. An eu-admin account sees the Admin view. Questions are real (OpenAI, maia-be/.env's key):
 # a few cents each.
+# The three stages (4 Dec 2026): DEV = branch dev in maia-be-dev / maia-fe-dev; TEST = this pod, built from the maia-be and maia-fe
+# next to this script (run maia-fe-dev/run_local.sh to test dev); PROD = master in maia-be / maia-fe, deployed to Cloud Run after
+# the test passed (dev merged into master). A release is saved from prod: bash maia-fe/run_local.sh save.
 #   bash run_local.sh [start]   build both images and start them: http://localhost:8080
 #   bash run_local.sh start v1.0   start a saved release's images (no build), e.g. after restore.sh
 #   bash run_local.sh save [v1.0]  save a release in ~/maia-releases/<version>/: both images (tar), the database dump (only when
@@ -13,46 +16,51 @@
 #   bash run_local.sh logs      the last lines of both
 # The question log (the Admin view) lives in the Podman volume maia-usage: it survives restarts and rebuilds.
 # A change in maia-be's code or maia-fe's nginx route: start again (rebuilds). A change in the panel (maia-fe/panel): rebuild the
-# dashboard page first (cd EU_TPD_dashboard/2_dashboard && python3 build_map.py), then start again.
+# dashboard page with this folder's panel first (cd EU_TPD_dashboard/2_dashboard && MAIA_FE=<this folder> python3 build_map.py;
+# start says so when the page carries another panel), then start again.
 set -euo pipefail
-MAIA="$(cd "$(dirname "$0")/.." && pwd)"
+FE_DIR="$(cd "$(dirname "$0")" && pwd)"                       # maia-fe-dev (test the dev branch) or maia-fe (prod)
+MAIA="$(dirname "$FE_DIR")"
+BE_DIR="$MAIA/$(basename "$FE_DIR" | sed 's/maia-fe/maia-be/')"   # its maia-be: maia-be-dev or maia-be
 EU="$(cd "$MAIA/../EU_TPD_dashboard" && pwd)"
 P="podman --connection maia"
-BE=maia-be-local
-FE=eu-dashboard-local
+BE=maia-be-test
+FE=eu-dashboard-test
 
 REL="$HOME/maia-releases"
 build() {
     # the page must carry the chat panel; the image takes maia-fe's route (build_map.py copies it on a full build: here too)
-    grep -q pgChat "$EU/hosting/site/index.html" || { echo "The dashboard page has no chat panel: cd EU_TPD_dashboard/2_dashboard && python3 build_map.py"; exit 1; }
-    for f in "$MAIA"/maia-fe/panel/*; do
-      [ "$f" -nt "$EU/hosting/site/index.html" ] && echo "NOTE: $(basename "$f") is newer than the dashboard page; to see the change: cd EU_TPD_dashboard/2_dashboard && python3 build_map.py"
-    done
+    # (4 Dec 2026: the page is shared by test and prod, so it must carry THIS folder's panel, word for word; a date check told dev
+    # and master apart only by which was edited last)
+    python3 -c 'import sys; page = open(sys.argv[1], encoding="utf-8").read(); sys.exit(not all(open(f, encoding="utf-8").read() in page for f in sys.argv[2:]))' \
+      "$EU/hosting/site/index.html" "$FE_DIR"/panel/panel.{js,css,html} || {
+      echo "The dashboard page doesn't carry the chat panel of $FE_DIR. Build it first:"
+      echo "  cd \"$EU/2_dashboard\" && MAIA_FE=\"$FE_DIR\" python3 build_map.py"; exit 1; }
     mkdir -p "$EU/hosting/nginx/maia"
-    cp "$MAIA/maia-fe/nginx/maia-api.conf.template" "$MAIA/maia-fe/nginx/06-maia.envsh" "$EU/hosting/nginx/maia/"
-    echo "building maia-be and the dashboard ..."
-    $P build -q -t maia-be:local "$MAIA/maia-be" >/dev/null
-    $P build -q -t eu-dashboard:local "$EU/hosting" >/dev/null
+    cp "$FE_DIR/nginx/maia-api.conf.template" "$FE_DIR/nginx/06-maia.envsh" "$EU/hosting/nginx/maia/"
+    echo "building $(basename "$BE_DIR") ($(git -C "$BE_DIR" rev-parse --abbrev-ref HEAD) $(git -C "$BE_DIR" rev-parse --short HEAD)) and the dashboard with $(basename "$FE_DIR")'s panel ..."
+    $P build -q -t maia-be:test "$BE_DIR" >/dev/null
+    $P build -q -t eu-dashboard:test "$EU/hosting" >/dev/null
 }
 
 case "${1:-start}" in
   start)
-    TAG="${2:-local}"
-    test -f "$MAIA/maia-be/.env" || { echo "maia-be/.env is missing (the OpenAI key and models)"; exit 1; }
+    TAG="${2:-test}"
+    test -f "$BE_DIR/.env" || { echo "$BE_DIR/.env is missing (the OpenAI key and models)"; exit 1; }
     test -f "$EU/hosting/login/.env" || { echo "EU_TPD_dashboard/hosting/login/.env is missing: hosting/auth0/provision.py writes it"; exit 1; }
     bash "$MAIA/maia-db/local_db.sh" start
     # the Podman machine's clock falls behind while the Mac sleeps (40 min, 30 Nov): Auth0's login token then looks issued in the
     # future and every login fails ("The token is not yet valid (iat)"). Set it from the Mac's clock on every start
     podman machine ssh maia "sudo date -u -s '$(date -u '+%Y-%m-%d %H:%M:%S')'" >/dev/null 2>&1 || echo "NOTE: couldn't set the Podman machine's clock"
-    if [ "$TAG" = local ]; then build; else
+    if [ "$TAG" = test ]; then build; else
       $P image exists "maia-be:$TAG" && $P image exists "eu-dashboard:$TAG" || { echo "release $TAG's images aren't loaded: bash $REL/$TAG/restore.sh"; exit 1; }
       echo "starting release $TAG (saved images, no build)"
     fi
-    $P rm -f "$BE" "$FE" >/dev/null 2>&1 || true
+    $P rm -f "$BE" "$FE" maia-be-local eu-dashboard-local >/dev/null 2>&1 || true   # (the pod's names before 4 Dec 2026)
     # the settings go in through private env files (never on a command line, where other programs could read them)
     T="$(mktemp -d)"; chmod 700 "$T"; trap 'rm -rf "$T"' EXIT
     SESSION_LINE="$(grep '^SESSION_SECRET=' "$EU/hosting/login/.env")"
-    { grep -v -E '^(MAIA_DATABASE_URL|SESSION_SECRET)=' "$MAIA/maia-be/.env"
+    { grep -v -E '^(MAIA_DATABASE_URL|SESSION_SECRET)=' "$BE_DIR/.env"
       echo "$SESSION_LINE"
       echo "MAIA_DATABASE_URL=postgresql://maia_read:local-read@host.containers.internal:5433/maia"
       echo "MAIA_REQUIRE_LOGIN=1"
@@ -74,6 +82,9 @@ case "${1:-start}" in
     echo "Stop: bash run_local.sh stop";;
   stop) $P rm -f "$BE" "$FE" >/dev/null 2>&1 || true; echo "stopped (the database still runs: bash ../maia-db/local_db.sh stop)";;
   save)
+    # a release is what prod runs: saved from master's folders (the record names maia-be and maia-fe's commits)
+    [ "$(git -C "$FE_DIR" rev-parse --abbrev-ref HEAD)" = master ] && [ "$(git -C "$BE_DIR" rev-parse --abbrev-ref HEAD)" = master ] || {
+      echo "a release is saved from prod (master), after dev is merged: bash \"$MAIA/maia-fe/run_local.sh\" save (nothing saved)"; exit 1; }
     mkdir -p "$REL"
     LAST="$(ls "$REL" 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)"
     if [ -n "${2:-}" ]; then V="$2"; elif [ -z "$LAST" ]; then V=v1.0; else V="v${LAST#v}"; V="v${V#v}"; MAJ="${V%%.*}"; MIN="${V##*.}"; V="$MAJ.$((MIN + 1))"; fi
@@ -86,7 +97,7 @@ case "${1:-start}" in
     [ -n "$DIRTY" ] && [ "${ALLOW_UNCOMMITTED:-}" != 1 ] && { echo "uncommitted changes in:$DIRTY. Commit first (a release must be traceable); nothing saved"; exit 1; }
     build
     D="$REL/$V"; mkdir -p "$D"
-    $P tag maia-be:local "maia-be:$V"; $P tag eu-dashboard:local "eu-dashboard:$V"
+    $P tag maia-be:test "maia-be:$V"; $P tag eu-dashboard:test "eu-dashboard:$V"
     echo "saving the images ..."; $P save -o "$D/images.tar" "maia-be:$V" "eu-dashboard:$V"
     PG=/opt/homebrew/opt/libpq/bin; export PGPASSWORD=maia-local
     # the data's fingerprint: migrations + every table's rows + vectors; the same as the last release -> its dump is reused
