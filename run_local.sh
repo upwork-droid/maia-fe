@@ -66,8 +66,10 @@ case "${1:-start}" in
       echo "MAIA_REQUIRE_LOGIN=1"
       echo "MAIA_ROLES=${MAIA_ROLES-eu-admin}"   # as deployed while MAIA is closed: the admins only (MAIA_ROLES= opens it)
       echo "USAGE_DIR=/opt/maia/usage"; } > "$T/be.env"
-    { grep -v -E '^(AUTH0_ALLOWED_ROLES|AUTH_BASE_URL|MAIA_BE_URL)=' "$EU/hosting/login/.env"
+    { grep -v -E '^(AUTH0_ALLOWED_ROLES|AUTH0_ADMIN_ROLE|AUTH_BASE_URL|MAIA_BE_URL)=' "$EU/hosting/login/.env"
       echo "AUTH0_ALLOWED_ROLES=eu-admin,eu-user"
+      echo "AUTH0_ADMIN_ROLE=eu-admin"   # as deployed (hosting/deploy_cloudrun.sh); the login service's default is KAI's kai-admin, so
+                                         # without it nobody was an admin in the pod: no Admin link (7 Dec 2026)
       echo "AUTH_BASE_URL=http://localhost:8080"
       echo "MAIA_BE_URL=http://host.containers.internal:18080"; } > "$T/fe.env"
     # the question log and the "Missed something?" reports (the Admin view) in a volume, so they survive a restart (:U gives it to

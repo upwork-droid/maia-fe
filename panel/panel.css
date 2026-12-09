@@ -259,3 +259,23 @@ html.maiaadmin .cadmin { display: flex; }
 
 /* the question's own limits (advice, what the data never holds …), shown above the answer by the system (2 Dec 2026) */
 .ca .txt .note.limits { margin: 0 0 10px; padding: 6px 10px; border-left: 3px solid var(--accent, #c33); background: var(--bg); font-size: 13.5px; color: var(--ink-2); }
+/* a long answer's rest, folded (panel.js foldLong; answers have no length cap) */
+.cmorea { margin-top: 6px; }
+.cmorea > summary { cursor: pointer; font-size: 14px; color: var(--ink-2); padding: 6px 0; list-style: none; }
+.cmorea > summary::-webkit-details-marker { display: none; }
+.cmorea > summary::before { content: "+ "; font-family: var(--f-mono); color: var(--ink-3); }
+.cmorea[open] > summary::before { content: "− "; }
+/* a plan's steps: live while searching, then folded under the answer (panel.js progHtml) */
+.cprog { margin: 6px 0 8px; font-size: 14px; color: var(--ink-2); }
+.cprog ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.cprog li { display: grid; grid-template-columns: 1.2em 1fr; gap: 4px; }
+.cprog .mk { font-family: var(--f-mono); color: var(--ink-3); }
+.cprog .st-done .mk { color: var(--ink-2); }
+.cprog .st-skipped { color: var(--ink-3); }
+.cprog .res { color: var(--ink-3); }
+.cprog .lbl { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); font-weight: 700; }
+details.cprog > summary { cursor: pointer; list-style: none; padding: 4px 0; }
+details.cprog > summary::-webkit-details-marker { display: none; }
+details.cprog > summary::before { content: "+ "; font-family: var(--f-mono); color: var(--ink-3); }
+details.cprog[open] > summary::before { content: "− "; }
+

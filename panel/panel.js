@@ -206,6 +206,35 @@
   }
   document.getElementById("cNew").addEventListener("click", newChat);
 
+  // a question with several asks is searched as a plan of steps; each step's start and result arrives as a progress event
+  // (4 Dec 2026: answers have no length cap, so the user watches the evidence being gathered, step by step)
+  function progressed(steps, ev) {
+    if (ev.kind === "plan") return (ev.steps || []).map(x => ({ id: x.id, text: x.text, state: "planned", result: "" }));
+    const list = (steps || []).slice(), i = list.findIndex(x => x.id === ev.id);
+    const step = { ...(i >= 0 ? list[i] : { id: ev.id }), text: ev.text || (i >= 0 ? list[i].text : ""), state: ev.state, result: ev.result || "" };
+    if (i >= 0) list[i] = step; else list.push(step);
+    return list;
+  }
+  function progHtml(steps, open) {
+    const mark = { done: "✓", running: "…", skipped: "✗", planned: "·" };
+    const items = steps.map(x => `<li class="st-${esc(x.state || "done")}"><span class="mk">${mark[x.state] || "✓"}</span><span>${esc(x.text || "")}`
+      + (x.result ? `<span class="res">: ${esc(x.result)}</span>` : x.state === "running" ? `<span class="res">: searching</span>` : "") + `</span></li>`).join("");
+    return open ? `<div class="cprog live"><div class="lbl">Searching in ${steps.length} steps</div><ul>${items}</ul></div>`
+      : `<details class="cprog"><summary>How MAIA searched (${steps.length} steps)</summary><ul>${items}</ul></details>`;
+  }
+  const words = t => (t.match(/\S+/g) || []).length;
+  // -> [the first ~1,000 words, the rest], cut at the first paragraph or section break after 1,000 words (a table is never split:
+  // its lines have no blank line between them); [text, ""] when it is shorter or has no break late enough
+  function foldLong(text) {
+    if (words(text) <= 1100) return [text, ""];
+    const blocks = text.split(/\n\s*\n/);
+    let n = 0;
+    for (let i = 0; i < blocks.length - 1; i++) {
+      n += words(blocks[i]);
+      if (n >= 1000) return [blocks.slice(0, i + 1).join("\n\n"), blocks.slice(i + 1).join("\n\n")];
+    }
+    return [text, ""];
+  }
   function fmt(answer, sources) {
     // escape, light markdown (bold, bullets, paragraphs); [n] -> a chip with the source's readable label (member · source · date)
     const lab = new Map((sources || []).map(s => [String(s.n), s.label || "source"]));
@@ -327,7 +356,7 @@
   function turnEl(turn) {
     const el = document.createElement("div");
     el.className = "cturn";
-    el.innerHTML = `<div class="cq"></div><div class="ca"><div class="status"></div><div class="txt"></div><div class="tbl"></div><div class="xtra"></div><div class="cfb"></div><details class="csrc" hidden><summary class="lbl"></summary><div class="list"></div></details></div>`;
+    el.innerHTML = `<div class="cq"></div><div class="ca"><div class="status"></div><div class="prog"></div><div class="txt"></div><div class="tbl"></div><div class="xtra"></div><div class="cfb"></div><details class="csrc" hidden><summary class="lbl"></summary><div class="list"></div></details></div>`;
     el.querySelector(".cq").textContent = turn.q;
     msgsEl.appendChild(el);
     return el;
@@ -360,8 +389,14 @@
     const m = turn.meta;
     // the question's own limits, said by the system above the answer (maia-be shown_limits: privacy, advice, a task, own posts)
     const notes = m && m.notes && m.notes.length ? `<div class="note limits">${m.notes.map(esc).join("<br>")}</div>` : "";
-    el.querySelector(".txt").innerHTML = notes + fmt(turn.answer || "", m && m.sources);
+    // a long answer, once finished: the first ~1,000 words, the rest folded behind "Show the rest" (never cut: the user, 4 Dec 2026,
+    // answers have no length cap); while it is being written, all of it
+    const [head, rest] = turn.finished ? foldLong(turn.answer || "") : [turn.answer || "", ""];
+    el.querySelector(".txt").innerHTML = notes + fmt(head, m && m.sources) + (rest
+      ? `<details class="cmorea"><summary>Show the rest (${words(rest).toLocaleString("en")} more words)</summary>${fmt(rest, m && m.sources)}</details>` : "");
     el.querySelector(".status").textContent = turn.status || "";
+    const steps = turn.progress || (m && m.search_steps) || [];
+    el.querySelector(".prog").innerHTML = steps.length ? progHtml(steps, !turn.answer && !turn.error) : "";
     if (!m) {   // no sources yet: a failure here (login expired, too many questions, AI service down, an early Stop) must still show
       el.querySelector(".xtra").innerHTML = turn.error ? errHtml(turn.error, turn.errorKind) : "";
       return;
@@ -583,6 +618,7 @@
           const raw = buf.slice(0, i); buf = buf.slice(i + 2);
           const ev = (raw.match(/^event: (.*)$/m) || [])[1], data = JSON.parse((raw.match(/^data: (.*)$/m) || [, "{}"])[1]);
           if (ev === "meta") { clearTimeout(searching); turn.meta = data; turn.status = "Writing the answer…"; if (memberVersion === CH.memberVersion) { CH.known = data.known_names || CH.known; CH.pending = data.pending_names || {}; } }
+          else if (ev === "progress") { turn.progress = progressed(turn.progress, data); turn.status = ""; }   // a plan's steps, live (maia-be tools.run)
           else if (ev === "delta") { turn.answer += data.text; turn.status = ""; }
           else if (ev === "checking") { turn.status = "Checking each point against the sources…"; }   // the live fact check (app/verify.py)
           else if (ev === "replace") { turn.answer = data.text || turn.answer; turn.status = ""; }       // verifier corrected exact flagged sentences
